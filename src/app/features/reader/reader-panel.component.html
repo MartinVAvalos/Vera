@@ -1,29 +1,51 @@
-<div class="reader-panel">
-  @if (loading()) {
-    <div class="loading">Loading…</div>
-  } @else if (panel().chapter) {
-    <div class="chapter-header">
-      <span class="chapter-title">
-        {{ panel().chapter!.verses[0]?.translation || panel().moduleName }}
-        &mdash;
-        {{ panel().ref.book }}&nbsp;{{ panel().ref.chapter }}
-      </span>
+<div #scrollContainer class="reader-panel" (scroll)="onScroll()">
+  <div #topSentinel class="scroll-sentinel" aria-hidden="true"></div>
+  @if (topError(); as failed) {
+    <div class="adjacent-error adjacent-error-top" role="alert" aria-live="polite">
+      <span>Could not load the previous chapter: {{ failed }}</span>
+      <button type="button" (click)="retryTop()">Retry</button>
     </div>
+  }
 
-    <div class="verses" [style.font-size.px]="baseFontSize()">
-      @for (verse of panel().chapter!.verses; track verse.verse) {
-        <span
-          class="verse"
-          [class.selected]="selectedVerse() === verse.verse"
-          (click)="selectVerse(verse.verse)"
+  @if (loadedChapters().length) {
+    <div class="scripture" [style.font-size.px]="baseFontSize()">
+      @for (chapter of loadedChapters(); track chapterId(chapter)) {
+        <section
+          class="chapter"
+          [attr.data-chapter]="panel().moduleId + '|' + chapter.book + '|' + chapter.chapter"
+          [attr.aria-label]="chapter.book + ' chapter ' + chapter.chapter"
         >
-          @if (state.filterOptions().verse_numbers) {
-            <sup class="verse-num">{{ verse.verse }}</sup>
+          @for (verse of chapter.verses; track verse.verse; let first = $first) {
+            @if (first) {
+              <span
+                class="chapter-opening"
+                [attr.data-verse]="verse.verse"
+                [attr.data-verse-id]="verseId(chapter, verse.verse)"
+                [attr.aria-label]="chapter.book + ' ' + chapter.chapter + ':' + verse.verse"
+                [class.selected]="selectedChapter() === chapter.chapter && selectedVerse() === verse.verse"
+                (click)="selectVerse(chapter.chapter, verse.verse)"
+              ><span class="chapter-number" aria-hidden="true">{{ chapter.chapter }}</span>@if (verse.verse !== 1 && state.filterOptions().verse_numbers) {<sup class="verse-num">{{ verse.verse }}</sup>} {{ verse.text }}</span>
+            } @else {
+              <span
+                class="verse"
+                [attr.data-verse]="verse.verse"
+                [attr.data-verse-id]="verseId(chapter, verse.verse)"
+                [attr.aria-label]="chapter.book + ' ' + chapter.chapter + ':' + verse.verse"
+                [class.selected]="selectedChapter() === chapter.chapter && selectedVerse() === verse.verse"
+                (click)="selectVerse(chapter.chapter, verse.verse)"
+              >
+                @if (state.filterOptions().verse_numbers) {
+                  <sup class="verse-num">{{ verse.verse }}</sup>
+                }
+                {{ verse.text }}
+              </span>
+            }
           }
-          {{ verse.text }}
-        </span>
+        </section>
       }
     </div>
+  } @else if (loading()) {
+    <div class="loading" role="status">Loading chapter…</div>
   } @else if (error()) {
     <div class="error" role="alert">
       <p>{{ error() }}</p>
@@ -32,4 +54,12 @@
   } @else {
     <div class="empty">Select a passage from the navigation bar above</div>
   }
+
+  @if (bottomError(); as failed) {
+    <div class="adjacent-error adjacent-error-bottom" role="alert" aria-live="polite">
+      <span>Could not load the next chapter: {{ failed }}</span>
+      <button type="button" (click)="retryBottom()">Retry</button>
+    </div>
+  }
+  <div #bottomSentinel class="scroll-sentinel" aria-hidden="true"></div>
 </div>

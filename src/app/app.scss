@@ -9,12 +9,16 @@
 .app-body {
   display: flex;
   flex: 1;
+  min-height: 0;
+  min-width: 0;
   overflow: hidden;
 }
 
 /* as-split takes over the flex row; give it full height */
 .main-split {
   flex: 1;
+  min-height: 0;
+  min-width: 0;
   overflow: hidden;
 }
 
@@ -27,6 +31,8 @@
 
 .reader-area {
   height: 100%;
+  min-height: 0;
+  min-width: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;

@@ -434,6 +434,11 @@ html, body {
   font-family: var(--font-sans);
 }
 
+app-root {
+  display: block;
+  height: 100%;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
 }

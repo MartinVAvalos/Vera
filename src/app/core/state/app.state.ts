@@ -17,12 +17,26 @@ export interface OpenPanel {
   ref: BibleRef;
   chapter: Chapter | null;
   loading: boolean;
+  loadedChapters?: Chapter[];
+  readerAnchor?: {
+    moduleId: string;
+    book: string;
+    chapter: number;
+    verse: number;
+    relativeOffset: number;
+  };
 }
 
 /** A history step remembers which panel (module) it belongs to. */
 export interface HistoryEntry {
   panelId: string;
   ref: BibleRef;
+}
+
+export interface ExplicitNavigationEvent {
+  panelId: string;
+  ref: BibleRef;
+  revision: number;
 }
 
 export type SidebarTab = 'library' | 'install' | 'search' | 'bookmarks' | 'notes' | 'settings';
@@ -37,6 +51,9 @@ export class AppState {
   // ── Reader panels ─────────────────────────────────────────────────────────
   readonly openPanels = signal<OpenPanel[]>([]);
   readonly activePanelId = signal<string | null>(null);
+  /** Incremented for explicit navigation (selectors, history, search, bookmarks, notes). */
+  readonly navigationRevision = signal(0);
+  readonly explicitNavigation = signal<ExplicitNavigationEvent | null>(null);
 
   readonly activeCommentaryModule = signal<string | null>(null);
   readonly installedModules = signal<Module[]>([]);
@@ -231,6 +248,12 @@ export class AppState {
       this._history.set([...history, { panelId, ref }]);
       this._historyPos.set(history.length);
       this.updatePanel(panelId, { ref });
+      this.navigationRevision.update(v => v + 1);
+      this.explicitNavigation.set({
+        panelId,
+        ref: { ...ref },
+        revision: this.navigationRevision(),
+      });
     }
     this.statusRef.set(ref);
   }
@@ -252,6 +275,12 @@ export class AppState {
     this.activePanelId.set(panelId);
     this.updatePanel(panelId, { ref });
     this.statusRef.set(ref);
+    this.navigationRevision.update(v => v + 1);
+    this.explicitNavigation.set({
+      panelId,
+      ref: { ...ref },
+      revision: this.navigationRevision(),
+    });
     return ref;
   }
 }

@@ -16,6 +16,7 @@ export interface Chapter {
   book: string;
   chapter: number;
   verses: Verse[];
+  module_id?: string;
 }
 
 /** Canonical book entry returned by list_books. */
