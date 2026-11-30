@@ -1,13 +1,56 @@
 import { TestBed } from '@angular/core/testing';
 import { AppState } from './app.state';
+import { BibleService } from '../services';
 import { Module } from '../models';
 
 const mod = (id: string): Module =>
   ({ id, name: id, module_type: 'Bible', lang: 'en', description: '', installed: true }) as Module;
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe('AppState history', () => {
   let state: AppState;
-  beforeEach(() => { state = TestBed.inject(AppState); });
+  let listBooksImpl: (moduleId: string) => Promise<Array<{ id: string; name: string; chapters: number }>>;
+  let getChapterImpl: (moduleId: string, book: string, chapter: number) => Promise<{
+    module_id: string;
+    book: string;
+    chapter: number;
+    verses: Array<{ module_id: string; translation: string; book: string; chapter: number; verse: number; text: string }>;
+  }>;
+
+  beforeEach(() => {
+    listBooksImpl = async () => ([
+      { id: 'John', name: 'John', chapters: 21 },
+      { id: 'Ps', name: 'Psalms', chapters: 150 },
+    ]);
+    getChapterImpl = async (moduleId: string, book: string, chapter: number) => ({
+      module_id: moduleId,
+      book,
+      chapter,
+      verses: [
+        { module_id: moduleId, translation: moduleId, book, chapter, verse: 16, text: `${moduleId} verse` },
+      ],
+    });
+
+    TestBed.configureTestingModule({
+      providers: [{
+        provide: BibleService,
+        useValue: {
+          listBooks: (moduleId: string) => listBooksImpl(moduleId),
+          getChapter: (moduleId: string, book: string, chapter: number) => getChapterImpl(moduleId, book, chapter),
+        },
+      }],
+    });
+    state = TestBed.inject(AppState);
+  });
 
   it('restores the module panel a history entry belongs to', () => {
     state.openModule(mod('KJV'), { book: 'Gen', chapter: 1, verse: 1 });
@@ -203,5 +246,109 @@ describe('AppState history', () => {
     expect(state.openPanels().length).toBe(0);
     expect(state.statusRef()).toBeNull();
   });
-});
 
+  it('switches an in-place panel translation without adding tab or history entries', async () => {
+    state.installedModules.set([
+      mod('KJV'),
+      mod('DRC'),
+    ]);
+    state.openModule(mod('KJV'), { book: 'John', chapter: 3, verse: 16 });
+    const panelId = state.activePanelId()!;
+    const tabCount = state.openPanels().length;
+    const historyLength = state['_history']().length;
+
+    expect(await state.switchPanelModule(panelId, mod('DRC'))).toBe(true);
+
+    expect(state.openPanels().length).toBe(tabCount);
+    expect(state.activePanelId()).toBe(panelId);
+    expect(state.activePanel()!.moduleId).toBe('DRC');
+    expect(state.activePanel()!.moduleName).toBe('DRC');
+    expect(state.activePanel()!.ref).toEqual({ book: 'John', chapter: 3, verse: 16 });
+    expect(state['_history']().length).toBe(historyLength);
+  });
+
+  it('keeps the current passage when a destination book or verse is unavailable', async () => {
+    state.installedModules.set([mod('KJV'), mod('DRC')]);
+    state.openModule(mod('KJV'), { book: 'Ps', chapter: 23, verse: 99 });
+    const panelId = state.activePanelId()!;
+    const original = state.activePanel()!;
+
+    expect(await state.switchPanelModule(panelId, mod('DRC'))).toBe(false);
+
+    expect(state.activePanel()!.moduleId).toBe(original.moduleId);
+    expect(state.activePanel()!.ref).toEqual(original.ref);
+    expect(state.switchError()).toContain('does not contain');
+  });
+
+  it('treats selecting the current translation as a no-op', async () => {
+    state.installedModules.set([mod('KJV')]);
+    state.openModule(mod('KJV'), { book: 'John', chapter: 3, verse: 16 });
+    const panelId = state.activePanelId()!;
+    const revision = state.navigationRevision();
+
+    expect(await state.switchPanelModule(panelId, mod('KJV'))).toBe(true);
+    expect(state.navigationRevision()).toBe(revision);
+  });
+
+  it('cancels a pending switch when explicit navigation occurs', async () => {
+    const bookGate = deferred<Array<{ id: string; name: string; chapters: number }>>();
+    const chapterGate = deferred<{
+      module_id: string;
+      book: string;
+      chapter: number;
+      verses: Array<{ module_id: string; translation: string; book: string; chapter: number; verse: number; text: string }>;
+    }>();
+    listBooksImpl = () => bookGate.promise;
+    getChapterImpl = () => chapterGate.promise;
+
+    state.installedModules.set([mod('KJV'), mod('DRC')]);
+    state.openModule(mod('KJV'), { book: 'John', chapter: 3, verse: 16 });
+    const panelId = state.activePanelId()!;
+
+    const switchPromise = state.switchPanelModule(panelId, mod('DRC'));
+    state.navigateTo({ book: 'John', chapter: 4, verse: 16 });
+    bookGate.resolve([{ id: 'John', name: 'John', chapters: 21 }]);
+    chapterGate.resolve({
+      module_id: 'DRC',
+      book: 'John',
+      chapter: 3,
+      verses: [{ module_id: 'DRC', translation: 'DRC', book: 'John', chapter: 3, verse: 16, text: 'drc' }],
+    });
+
+    expect(await switchPromise).toBe(false);
+    expect(state.activePanel()!.moduleId).toBe('KJV');
+    expect(state.activePanel()!.ref).toEqual({ book: 'John', chapter: 4, verse: 16 });
+    expect(state.switchingPanelId()).toBeNull();
+  });
+
+  it('cancels obsolete pending switch when selecting current translation', async () => {
+    const bookGate = deferred<Array<{ id: string; name: string; chapters: number }>>();
+    listBooksImpl = () => bookGate.promise;
+    state.installedModules.set([mod('KJV'), mod('DRC')]);
+    state.openModule(mod('KJV'), { book: 'John', chapter: 3, verse: 16 });
+    const panelId = state.activePanelId()!;
+
+    const pending = state.switchPanelModule(panelId, mod('DRC'));
+    expect(await state.switchPanelModule(panelId, mod('KJV'))).toBe(true);
+    bookGate.resolve([{ id: 'John', name: 'John', chapters: 21 }]);
+    expect(await pending).toBe(false);
+    expect(state.activePanel()!.moduleId).toBe('KJV');
+    expect(state.switchingPanelId()).toBeNull();
+  });
+
+  it('ignores stale module-id mismatches from chapter payloads', async () => {
+    getChapterImpl = async () => ({
+      module_id: 'OTHER',
+      book: 'John',
+      chapter: 3,
+      verses: [{ module_id: 'OTHER', translation: 'OTHER', book: 'John', chapter: 3, verse: 16, text: 'bad' }],
+    });
+    state.installedModules.set([mod('KJV'), mod('DRC')]);
+    state.openModule(mod('KJV'), { book: 'John', chapter: 3, verse: 16 });
+    const panelId = state.activePanelId()!;
+
+    expect(await state.switchPanelModule(panelId, mod('DRC'))).toBe(false);
+    expect(state.activePanel()!.moduleId).toBe('KJV');
+    expect(state.switchError()).toContain('different module');
+  });
+});

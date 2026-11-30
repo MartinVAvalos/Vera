@@ -1,4 +1,4 @@
-import { Injectable, signal, computed } from '@angular/core';
+import { Injectable, inject, signal, computed } from '@angular/core';
 import {
   BibleRef,
   Chapter,
@@ -9,6 +9,7 @@ import {
   DEFAULT_DISPLAY_OPTIONS,
 } from '../models';
 import { Module } from '../models';
+import { BibleService } from '../services/bible.service';
 
 export interface OpenPanel {
   id: string;
@@ -43,6 +44,15 @@ export type SidebarTab = 'library' | 'install' | 'search' | 'bookmarks' | 'notes
 
 @Injectable({ providedIn: 'root' })
 export class AppState {
+  private readonly bibleService = inject(BibleService);
+  private switchOperationSeq = 0;
+  private switchOperation: {
+    id: number;
+    panelId: string;
+    destinationModuleId: string;
+    sourceRef: BibleRef;
+  } | null = null;
+
   // ── Layout ────────────────────────────────────────────────────────────────
   readonly activeSidebarTab = signal<SidebarTab>('library');
   readonly sidebarOpen = signal(true);
@@ -97,6 +107,8 @@ export class AppState {
    */
   readonly engineReady = signal(true);
   readonly statusRef = signal<BibleRef | null>(null);
+  readonly switchError = signal<string | null>(null);
+  readonly switchingPanelId = signal<string | null>(null);
 
   // ── Computed ──────────────────────────────────────────────────────────────
   readonly activePanel = computed(() =>
@@ -152,6 +164,7 @@ export class AppState {
   }
 
   closePanel(id: string): void {
+    if (this.switchOperation?.panelId === id) this.cancelSwitchOperation(id);
     this.openPanels.update(ps => ps.filter(p => p.id !== id));
     if (this.activePanelId() === id) {
       const remaining = this.openPanels();
@@ -168,6 +181,12 @@ export class AppState {
    * - Clear commentary if it was set to this module
    */
   closeModulePanels(moduleId: string): void {
+    const activeSwitch = this.switchOperation;
+    if (activeSwitch &&
+      (activeSwitch.destinationModuleId === moduleId ||
+        this.openPanels().some(p => p.id === activeSwitch.panelId && p.moduleId === moduleId))) {
+      this.cancelSwitchOperation(activeSwitch.panelId);
+    }
     // Collect all panels that belong to this module (by panel ID)
     const panelsToClose = this.openPanels()
       .filter(p => p.moduleId === moduleId)
@@ -240,8 +259,129 @@ export class AppState {
 
   // ── Navigation ────────────────────────────────────────────────────────────
 
+  async switchPanelModule(panelId: string, requested: Module): Promise<boolean> {
+    const panel = this.openPanels().find(p => p.id === panelId);
+    if (!panel) return false;
+
+    if (panel.moduleId === requested.id) {
+      this.cancelSwitchOperation(panelId);
+      this.switchError.set(null);
+      return true;
+    }
+
+    const destination = this.installedModules().find(m =>
+      m.id === requested.id &&
+      m.module_type === 'Bible' &&
+      m.installed
+    );
+    if (!destination) {
+      this.switchError.set(`${requested.name} is not an installed Bible translation.`);
+      return false;
+    }
+
+    const operationId = ++this.switchOperationSeq;
+    this.switchOperation = {
+      id: operationId,
+      panelId,
+      destinationModuleId: destination.id,
+      sourceRef: { ...panel.ref },
+    };
+    this.switchingPanelId.set(panelId);
+    this.switchError.set(null);
+
+    const isCurrent = () => {
+      const activeSwitch = this.switchOperation;
+      const panelNow = this.openPanels().find(p => p.id === panelId);
+      return activeSwitch?.id === operationId &&
+        this.activePanelId() === panelId &&
+        this.switchingPanelId() === panelId &&
+        !!panelNow &&
+        panelNow.ref.book === activeSwitch.sourceRef.book &&
+        panelNow.ref.chapter === activeSwitch.sourceRef.chapter &&
+        panelNow.ref.verse === activeSwitch.sourceRef.verse &&
+        this.installedModules().some(m =>
+          m.id === destination.id &&
+          m.module_type === 'Bible' &&
+          m.installed
+        );
+    };
+
+    try {
+      const books = await this.bibleService.listBooks(destination.id);
+      if (!isCurrent()) return false;
+
+      const ref = { ...this.switchOperation!.sourceRef };
+      const book = books.find(b => b.id === ref.book);
+      if (!book) {
+        this.switchError.set(
+          `${destination.name} does not contain ${ref.book}; the current passage was kept.`
+        );
+        return false;
+      }
+      if (ref.chapter < 1 || ref.chapter > book.chapters) {
+        this.switchError.set(
+          `${destination.name} does not contain ${ref.book} chapter ${ref.chapter}; the current passage was kept.`
+        );
+        return false;
+      }
+
+      const chapter = await this.bibleService.getChapter(destination.id, ref.book, ref.chapter);
+      if (!isCurrent()) return false;
+      if (chapter.module_id && chapter.module_id !== destination.id) {
+        this.switchError.set(
+          `${destination.name} returned a chapter for a different module; the current passage was kept.`
+        );
+        return false;
+      }
+      if (chapter.book !== ref.book || chapter.chapter !== ref.chapter) {
+        this.switchError.set(
+          `${destination.name} returned a different passage; the current passage was kept.`
+        );
+        return false;
+      }
+
+      if (!chapter.verses.some(v => v.verse === ref.verse)) {
+        this.switchError.set(
+          `${destination.name} does not contain ${ref.book} ${ref.chapter}:${ref.verse}; the current passage was kept.`
+        );
+        return false;
+      }
+
+      this.updatePanel(panelId, {
+        moduleId: destination.id,
+        moduleName: destination.name,
+        ref: { ...ref },
+        chapter,
+        loading: false,
+        loadedChapters: [chapter],
+        readerAnchor: undefined,
+      });
+
+      this.navigationRevision.update(v => v + 1);
+      this.explicitNavigation.set({
+        panelId,
+        ref: { ...ref },
+        revision: this.navigationRevision(),
+      });
+      if (this.activePanelId() === panelId) this.statusRef.set({ ...ref });
+      return true;
+    } catch (e) {
+      if (!isCurrent()) return false;
+      const message = e instanceof Error ? e.message : String(e);
+      this.switchError.set(
+        `Could not load ${destination.name}: ${message}. The current passage was kept.`
+      );
+      return false;
+    } finally {
+      if (this.switchOperation?.id === operationId) {
+        this.cancelSwitchOperation(panelId);
+      }
+    }
+  }
+
   navigateTo(ref: BibleRef): void {
     const panelId = this.activePanelId();
+    if (panelId) this.cancelSwitchOperation(panelId);
     if (panelId) {
       const pos = this._historyPos();
       const history = this._history().slice(0, pos + 1);
@@ -271,6 +411,10 @@ export class AppState {
     }
     if (pos < 0 || pos >= history.length) return null;
     const { panelId, ref } = history[pos];
+    if (this.switchOperation && this.switchOperation.panelId !== panelId) {
+      this.cancelSwitchOperation(this.switchOperation.panelId);
+    }
+    this.cancelSwitchOperation(panelId);
     this._historyPos.set(pos);
     this.activePanelId.set(panelId);
     this.updatePanel(panelId, { ref });
@@ -282,5 +426,12 @@ export class AppState {
       revision: this.navigationRevision(),
     });
     return ref;
+  }
+
+  private cancelSwitchOperation(panelId: string): void {
+    if (this.switchOperation?.panelId === panelId) {
+      this.switchOperation = null;
+    }
+    if (this.switchingPanelId() === panelId) this.switchingPanelId.set(null);
   }
 }

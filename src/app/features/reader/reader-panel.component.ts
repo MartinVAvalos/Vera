@@ -40,6 +40,14 @@ interface DeferredRenderOwner {
   navigationRevision: number;
 }
 
+interface ProgrammaticScrollOwner {
+  panelId: string;
+  moduleId: string;
+  book: string;
+  generation: number;
+  token: number;
+}
+
 @Component({
   selector: 'app-reader-panel',
   templateUrl: './reader-panel.component.html',
@@ -80,6 +88,8 @@ export class ReaderPanelComponent {
   private scrollFrame: number | null = null;
   private deliberateSelection: { chapter: number; verse: number } | null = null;
   private explicitDestination: { revision: number; ref: BibleRef } | null = null;
+  private programmaticScroll: ProgrammaticScrollOwner | null = null;
+  private programmaticScrollToken = 0;
 
   constructor() {
     effect(() => {
@@ -112,6 +122,7 @@ export class ReaderPanelComponent {
       this.pending.clear();
       this.metadataRequests.clear();
       this.session = null;
+      this.programmaticScroll = null;
     });
   }
 
@@ -152,6 +163,10 @@ export class ReaderPanelComponent {
   protected onScroll(): void {
     const session = this.session;
     if (!session) return;
+    if (this.consumeProgrammaticScroll(session)) {
+      this.reevaluateLoading();
+      return;
+    }
     if (typeof requestAnimationFrame !== 'function') {
       this.updatePassiveReference(session);
       this.reevaluateLoading();
@@ -180,6 +195,7 @@ export class ReaderPanelComponent {
     this.explicitDestination = null;
     this.pending.clear();
     this.metadataRequests.clear();
+    this.programmaticScroll = null;
     this.error.set(null);
     this.topError.set(null);
     this.bottomError.set(null);
@@ -601,7 +617,9 @@ export class ReaderPanelComponent {
       if (!target) return;
       const containerRect = container.getBoundingClientRect();
       const rect = target.getBoundingClientRect();
-      container.scrollTop += rect.top - containerRect.top - 24;
+      this.applyProgrammaticScroll(session, () => {
+        container.scrollTop += rect.top - containerRect.top - 24;
+      });
     }, { injector: this.injector });
   }
 
@@ -629,7 +647,9 @@ export class ReaderPanelComponent {
         `[data-verse-id="${anchor.verseId}"]`
       ) as HTMLElement | null;
       if (!el) return;
-      container.scrollTop += el.getBoundingClientRect().top - anchor.top;
+      this.applyProgrammaticScroll(this.session!, () => {
+        container.scrollTop += el.getBoundingClientRect().top - anchor.top;
+      });
     }, { injector: this.injector });
   }
 
@@ -654,7 +674,9 @@ export class ReaderPanelComponent {
       }
       const rect = el.getBoundingClientRect();
       const containerRect = container.getBoundingClientRect();
-      container.scrollTop += rect.top - containerRect.top - anchor.relativeOffset;
+      this.applyProgrammaticScroll(session, () => {
+        container.scrollTop += rect.top - containerRect.top - anchor.relativeOffset;
+      });
     }, { injector: this.injector });
   }
 
@@ -662,7 +684,7 @@ export class ReaderPanelComponent {
     const container = this.scrollContainer?.nativeElement;
     if (!container || !this.sessionMatches(session)) return;
     const containerRect = container.getBoundingClientRect();
-    const lineY = containerRect.top + Math.min(container.clientHeight * 0.35, 220);
+    const lineY = Math.min(containerRect.top + 24, containerRect.bottom - 1);
     const chapterEls = Array.from(container.querySelectorAll<HTMLElement>('[data-chapter]'));
     let visible: HTMLElement | null = null;
     for (const el of chapterEls) {
@@ -791,6 +813,40 @@ export class ReaderPanelComponent {
       book: owner.book,
       generation: owner.generation,
     });
+  }
+
+  private consumeProgrammaticScroll(session: ReaderSession): boolean {
+    const lock = this.programmaticScroll;
+    if (!lock) return false;
+    if (lock.panelId !== session.panelId ||
+      lock.moduleId !== session.moduleId ||
+      lock.book !== session.book ||
+      lock.generation !== session.generation) {
+      this.programmaticScroll = null;
+      return false;
+    }
+    this.programmaticScroll = null;
+    this.debug('scroll-passive-suppressed-programmatic', {
+      token: lock.token,
+      session: this.sessionSummary(session),
+    });
+    return true;
+  }
+
+  private applyProgrammaticScroll(session: ReaderSession, mutate: () => void): void {
+    if (!this.sessionMatches(session)) return;
+    const token = ++this.programmaticScrollToken;
+    this.programmaticScroll = {
+      panelId: session.panelId,
+      moduleId: session.moduleId,
+      book: session.book,
+      generation: session.generation,
+      token,
+    };
+    mutate();
+    afterNextRender(() => {
+      if (this.programmaticScroll?.token === token) this.programmaticScroll = null;
+    }, { injector: this.injector });
   }
 
   private debug(event: string, payload?: unknown): void {

@@ -54,4 +54,23 @@ describe('BookNavComponent', () => {
     const opts = Array.from(el.querySelectorAll('.v-select option')).map(o => o.textContent!.trim());
     expect(opts).toEqual(['1', '2', '4', '5']);
   });
+
+  it('lists only installed Bible translations and highlights the current one', async () => {
+    const { state, fixture, el } = await setup(async () => [{ id: 'Gen', name: 'Genesis', chapters: 50 }]);
+    state.installedModules.set([
+      kjv,
+      { id: 'DRC', name: 'Douay-Rheims', module_type: 'Bible', lang: 'en', description: '', installed: true },
+      { id: 'CMNT', name: 'Commentary', module_type: 'Commentary', lang: 'en', description: '', installed: true },
+      { id: 'OLD', name: 'Old Bible', module_type: 'Bible', lang: 'en', description: '', installed: false },
+    ] as Module[]);
+    fixture.detectChanges();
+    const trigger = el.querySelector<HTMLButtonElement>('.translation-trigger')!;
+    trigger.click();
+    fixture.detectChanges();
+
+    const options = Array.from(el.querySelectorAll('.translation-option'));
+    expect(options).toHaveLength(2);
+    expect(el.querySelector('.translation-option.current')!.textContent).toContain('KJV');
+    expect(el.querySelector('[role=alert]')).toBeNull();
+  });
 });

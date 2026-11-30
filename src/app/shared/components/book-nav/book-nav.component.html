@@ -4,6 +4,61 @@
       <button class="nav-btn" [disabled]="!state.canGoForward()" (click)="goForward()" title="Forward">›</button>
       <div class="divider"></div>
 
+      <div class="translation-selector">
+        <button
+          #translationTrigger
+          type="button"
+          class="translation-trigger"
+          [attr.aria-label]="currentTranslation()
+            ? 'Change Bible translation, current translation ' + currentTranslation()!.name
+            : 'Change Bible translation'"
+          [attr.aria-expanded]="translationOpen()"
+          aria-haspopup="menu"
+          aria-controls="translation-menu"
+          title="Change Bible translation"
+          [disabled]="!state.activePanel()"
+          (click)="toggleTranslations()"
+        >
+          <span class="translation-icon" aria-hidden="true">▱</span>
+          <span class="translation-chevron" aria-hidden="true">⌄</span>
+        </button>
+
+        @if (translationOpen()) {
+          <div
+            #translationMenu
+            id="translation-menu"
+            class="translation-menu"
+            role="menu"
+            aria-label="Bible translations"
+          >
+            <div class="translation-heading">Bible translations</div>
+            @for (module of translations(); track module.id) {
+              <button
+                type="button"
+                role="menuitem"
+                class="translation-option"
+                [class.current]="currentTranslation()?.id === module.id"
+                [attr.id]="translationButtonId(module)"
+                [attr.data-module-id]="module.id"
+                [attr.aria-label]="module.name"
+                [attr.aria-current]="currentTranslation()?.id === module.id ? 'true' : null"
+                [disabled]="state.switchingPanelId() === state.activePanelId()"
+                (click)="selectTranslation(module)"
+                (keydown)="onTranslationKeydown($event, module)"
+              >
+                <span class="translation-cover" aria-hidden="true">
+                  {{ translationAbbreviation(module) }}
+                </span>
+                <span class="translation-name">{{ module.name }}</span>
+                @if (currentTranslation()?.id === module.id) {
+                  <span class="translation-check" aria-hidden="true">✓</span>
+                }
+              </button>
+            }
+          </div>
+        }
+      </div>
+
       <select class="nav-select book-select" [ngModel]="selectedBook()" (ngModelChange)="onBookChange($event)">
         @for (b of books(); track b.id) {
           <option [ngValue]="b.id">{{ b.name }}</option>
@@ -29,6 +84,9 @@
         (click)="nextChapter()" title="Next chapter">»</button>
       @if (loadError()) {
         <span class="nav-error" role="alert">Could not load books: {{ loadError() }}</span>
+      }
+      @if (state.switchError(); as switchError) {
+        <span class="nav-error" role="alert">{{ switchError }}</span>
       }
     </nav>
   

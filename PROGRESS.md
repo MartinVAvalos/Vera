@@ -412,3 +412,121 @@ Physical browser/Tauri acceptance remains 0/19 verified and BLOCKED. Unit regres
 ### Remaining limitations
 - Physical desktop acceptance is pending user verification in real runtime.
 - Deferred matrix items from prior objectives remain outside this runtime-failure-first repair.
+
+## 2026-11-29 - Objective 2 In-place Bible Translation Switching
+
+### Implementation summary
+- Added a compact Bible/chevron translation selector to the existing BookNav toolbar.
+- The dropdown uses `AppState.installedModules` and shows only installed `Bible` modules.
+- Added keyboard navigation, Escape dismissal, outside-click dismissal, focus restoration, ARIA menu semantics, and theme-variable styling.
+- Added an owned `AppState.switchPanelModule()` operation that validates module metadata and the destination book, chapter, and exact verse before changing a panel.
+- Translation switching updates the existing panel in place, preserving panel identity and tab position while invalidating old chapter, anchor, and payload state.
+- The reader receives a new explicit navigation revision, and switching does not append passage-history entries.
+- Added stale book-list ownership protection to `BookNavComponent.loadBooks()`.
+
+### Architecture and state-management decisions
+- Switching remains inside the existing panel and never calls `openModule()` or activates an existing destination tab.
+- Destination switching validates `listBooks()` and `getChapter()` before the panel is mutated.
+- A generation counter plus panel/module/active-state checks reject stale, closed-panel, rapid KJV -> DRC -> KJV, and uninstalled-destination results.
+- The validated destination chapter becomes the panel's current chapter payload and loaded-chapter collection.
+- History entries remain panel-ID and passage based; switching reloads through an explicit revision without creating another history entry.
+
+### Files modified
+- `src/app/core/state/app.state.ts`
+- `src/app/core/state/app.state.spec.ts`
+- `src/app/shared/components/book-nav/book-nav.component.ts`
+- `src/app/shared/components/book-nav/book-nav.component.html`
+- `src/app/shared/components/book-nav/book-nav.component.scss`
+- `src/app/shared/components/book-nav/book-nav.component.spec.ts`
+- `PROGRESS.md`
+
+### Regression tests
+- Exact command: `npm test -- --watch=false`
+- Result: PASS, 236 tests passed.
+- Added coverage for selector filtering and highlighting, in-place panel/tab preservation, title/module payload updates, no-op switching, history preservation, and missing destination passage preservation.
+
+### Validation
+- Exact command: `npm run build`
+- Result: PASS.
+- Existing warnings remain: the initial bundle exceeds the 500 kB budget by 20.71 kB, and the install-modules stylesheet exceeds its 4 kB budget by 144 bytes.
+
+### Desktop acceptance
+Desktop/Tauri acceptance is BLOCKED; this environment did not execute physical GUI interaction. Not claimed as passed.
+
+### Known limitations
+- Cross-versification is not mapped: a destination module must contain the exact requested book, chapter, and verse ID.
+- Translation switching does not add translation-aware history restoration.
+- Section headings and chapter eviction/virtualization remain outside this objective.
+
+## 2026-11-29 - Objective 2B Passage Preservation and Translation Switching Repair
+
+### User-reported runtime failure
+- Physical desktop testing reproduced unintended verse advancement during explicit chapter navigation and translation switching.
+- Reported examples:
+  - Challoner Revision John 5:1 -> KJV John 5:6
+  - Selecting John chapter 8 navigated to John 8:7 instead of John 8:1
+  - KJV John 8:7 -> Challoner Revision John 8:12
+
+### Confirmed root cause
+- Runtime diagnostics were reproduced in deterministic reader-host regression tests by forcing explicit navigation plus a follow-up scroll event with controlled viewport geometry.
+- Two coupled behaviors caused drift:
+  1. Programmatic `scrollTop` updates were processed by passive scroll synchronization as if they were user scrolling.
+  2. Passive reference sampling used a deeper reading line (35% height / 220 max) than explicit navigation anchoring (24 px from top), so the sampled verse could be later than the requested explicit verse.
+
+### Exact corrections
+- Added ownership-aware programmatic-scroll suppression in `ReaderPanelComponent`:
+  - Programmatic `scrollTop` writes now register a session-scoped lock token.
+  - The next matching scroll callback is ignored for passive reference updates.
+  - Lock auto-clears safely after render if no scroll callback occurs.
+- Routed all programmatic scroll mutations through the guard:
+  - explicit verse/chapter scrolling (`scrollToVerse`)
+  - prepend anchor compensation (`restoreTopAnchor`)
+  - saved-anchor restoration (`restoreSavedAnchor`)
+- Unified passive sampling semantics with explicit navigation:
+  - passive reading line now samples near the top anchor (24 px, clamped to viewport bottom).
+- Hardened translation switch lifecycle ownership in `AppState.switchPanelModule()`:
+  - operation-scoped ownership token replaces the previous generation behavior that could leak `switchingPanelId`.
+  - pending switch operations are canceled by explicit navigation and same-module reselection.
+  - stale operations are rejected when source reference changes or active panel changes.
+  - destination chapter payload now validates `module_id` when present.
+  - stale finally blocks only clear the matching active operation.
+
+### Programmatic vs passive scrolling behavior
+- Explicit navigation and translation switching now preserve the requested reference after rendering settles.
+- Passive synchronization resumes after guarded programmatic events and continues updating the reference from user-driven scrolling.
+- Continuous prepend/append loading and anchor restoration remain intact.
+
+### Regression results
+- Exact command: `npm test -- --watch=false`
+- Result: PASS, 243 tests passed.
+- Added targeted regressions for:
+  - explicit 5:1 preservation after a programmatic scroll event
+  - chapter selection preserving verse 1 after settle
+  - explicit verse selection preservation after settle
+  - repeated KJV/DRC translation switching without verse advancement
+  - pending switch cancellation on explicit navigation
+  - canceling obsolete pending switch on selecting current translation
+  - rejecting destination chapter payloads that report a mismatched module ID
+
+### Validation
+- Exact command: `npm run build`
+- Result: PASS.
+- Existing warnings remain:
+  - initial bundle exceeds 500 kB budget by 22.52 kB (total 522.52 kB)
+  - install-modules stylesheet exceeds 4 kB budget by 144 bytes
+
+### Desktop acceptance
+- Physical desktop acceptance in this environment: NOT TESTED.
+- Manual verification sequence:
+  1. `make dev`
+  2. Open Challoner Revision John 5:1
+  3. Switch to KJV and confirm John 5:1
+  4. Select John chapter 8 and confirm John 8:1
+  5. Select verse 7
+  6. Switch to Challoner Revision and confirm John 8:7
+  7. Switch back and forth five times, confirming no verse advancement
+  8. Scroll into adjacent chapters and verify continuous bidirectional loading
+
+### Remaining limitations
+- Cross-versification mapping is still out of scope; exact book/chapter/verse presence is required in destination translation.
+- Translation-aware history restoration is still out of scope.

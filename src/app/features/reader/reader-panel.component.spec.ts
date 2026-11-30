@@ -5,7 +5,7 @@ import { vi } from 'vitest';
 import { ReaderPanelComponent } from './reader-panel.component';
 import { AppState, OpenPanel } from '../../core/state/app.state';
 import { BibleService } from '../../core/services';
-import { Chapter } from '../../core/models';
+import { Chapter, Module } from '../../core/models';
 
 interface Deferred {
   key: string;
@@ -60,6 +60,22 @@ function moduleChapterOf(moduleId: string, book: string, chapter: number, text: 
     book,
     chapter,
     verses,
+  } as unknown as Chapter;
+}
+
+function denseChapterOf(moduleId: string, book: string, chapter: number, count = 16): Chapter {
+  return {
+    module_id: moduleId,
+    book,
+    chapter,
+    verses: Array.from({ length: count }, (_, index) => ({
+      module_id: moduleId,
+      translation: moduleId.toUpperCase(),
+      book,
+      chapter,
+      verse: index + 1,
+      text: `${book} ${chapter}:${index + 1}`,
+    })),
   } as unknown as Chapter;
 }
 
@@ -442,5 +458,80 @@ describe('ReaderPanelComponent regressions', () => {
       configurable: true,
       value: originalRaf,
     });
+  });
+
+  it('keeps explicit 5:1 after a programmatic scroll event', async () => {
+    await navigate('John', 5, 1);
+    resolveChapter('kjv|John|5', denseChapterOf('kjv', 'John', 5));
+    await sync();
+
+    const container = readerEl();
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === container) return rect(100, 500);
+      if (this.getAttribute('data-chapter') === 'kjv|John|5') return rect(112, 760);
+      const verse = Number(this.getAttribute('data-verse'));
+      if (!Number.isNaN(verse) && verse > 0) {
+        const top = 112 + (verse * 28);
+        return rect(top, top + 20);
+      }
+      return rect(0, 0);
+    });
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 400 });
+    container.dispatchEvent(new Event('scroll'));
+    await sync();
+
+    expect(currentPanel().ref).toEqual({ book: 'John', chapter: 5, verse: 1 });
+    rectSpy.mockRestore();
+  });
+
+  it('keeps chapter selection anchored to verse 1 after rendering settles', async () => {
+    await navigate('John', 8, 1);
+    resolveChapter('kjv|John|8', denseChapterOf('kjv', 'John', 8));
+    await sync();
+
+    const container = readerEl();
+    container.dispatchEvent(new Event('scroll'));
+    await sync();
+
+    expect(currentPanel().ref).toEqual({ book: 'John', chapter: 8, verse: 1 });
+  });
+
+  it('keeps explicit verse selection after rendering settles', async () => {
+    await navigate('John', 8, 7);
+    resolveChapter('kjv|John|8', denseChapterOf('kjv', 'John', 8));
+    await sync();
+
+    const container = readerEl();
+    container.dispatchEvent(new Event('scroll'));
+    await sync();
+
+    expect(currentPanel().ref).toEqual({ book: 'John', chapter: 8, verse: 7 });
+  });
+
+  it('preserves verse while switching KJV and DRC repeatedly', async () => {
+    state.installedModules.set([
+      { id: 'kjv', name: 'KJV', module_type: 'Bible', lang: 'en', description: '', installed: true } as Module,
+      { id: 'drc', name: 'Challoner Revision', module_type: 'Bible', lang: 'en', description: '', installed: true } as Module,
+    ]);
+
+    await navigate('John', 8, 7);
+    resolveChapter('kjv|John|8', denseChapterOf('kjv', 'John', 8));
+    await sync();
+
+    for (let i = 0; i < 5; i++) {
+      const destination = i % 2 === 0 ? 'drc' : 'kjv';
+      const name = destination === 'drc' ? 'Challoner Revision' : 'KJV';
+      const switched = state.switchPanelModule('p1', {
+        id: destination, name, module_type: 'Bible', lang: 'en', description: '', installed: true,
+      } as Module);
+      await sync();
+      resolveChapter(`${destination}|John|8`, denseChapterOf(destination, 'John', 8));
+      expect(await switched).toBe(true);
+      await sync();
+      readerEl().dispatchEvent(new Event('scroll'));
+      await sync();
+      expect(currentPanel().moduleId).toBe(destination);
+      expect(currentPanel().ref).toEqual({ book: 'John', chapter: 8, verse: 7 });
+    }
   });
 });
