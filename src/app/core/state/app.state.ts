@@ -7,6 +7,8 @@ import {
   DisplayOptions,
   DEFAULT_FILTER_OPTIONS,
   DEFAULT_DISPLAY_OPTIONS,
+  WordSelection,
+  LemmaData,
 } from '../models';
 import { Module } from '../models';
 import { BibleService } from '../services/bible.service';
@@ -28,6 +30,16 @@ export interface OpenPanel {
   };
 }
 
+export interface WordStudyPanel {
+  id: string;
+  sourceModuleId: string;
+  sourceModuleName: string;
+  selection: WordSelection;
+  lemmas: LemmaData[];
+  loading: boolean;
+  error: string | null;
+}
+
 /** A history step remembers which panel (module) it belongs to. */
 export interface HistoryEntry {
   panelId: string;
@@ -41,6 +53,16 @@ export interface ExplicitNavigationEvent {
 }
 
 export type SidebarTab = 'library' | 'install' | 'search' | 'bookmarks' | 'notes' | 'settings';
+
+export type WorkspaceTab = OpenPanel | WordStudyPanel;
+
+export function isPanelReader(tab: WorkspaceTab): tab is OpenPanel {
+  return 'moduleId' in tab && 'chapter' in tab;
+}
+
+export function isPanelWordStudy(tab: WorkspaceTab): tab is WordStudyPanel {
+  return 'sourceModuleId' in tab && 'selection' in tab;
+}
 
 @Injectable({ providedIn: 'root' })
 export class AppState {
@@ -60,6 +82,7 @@ export class AppState {
 
   // ── Reader panels ─────────────────────────────────────────────────────────
   readonly openPanels = signal<OpenPanel[]>([]);
+  readonly wordStudyPanels = signal<WordStudyPanel[]>([]);
   readonly activePanelId = signal<string | null>(null);
   /** Incremented for explicit navigation (selectors, history, search, bookmarks, notes). */
   readonly navigationRevision = signal(0);
@@ -115,6 +138,15 @@ export class AppState {
     this.openPanels().find(p => p.id === this.activePanelId()) ?? null
   );
 
+  readonly activeWordStudyPanel = computed(() =>
+    this.wordStudyPanels().find(p => p.id === this.activePanelId()) ?? null
+  );
+
+  readonly allOpenPanels = computed(() => [
+    ...this.openPanels(),
+    ...this.wordStudyPanels(),
+  ]);
+
   /**
    * Engine availability for status bar display.
    * Returns true when engine is ready (local Bible reading capability available).
@@ -166,8 +198,9 @@ export class AppState {
   closePanel(id: string): void {
     if (this.switchOperation?.panelId === id) this.cancelSwitchOperation(id);
     this.openPanels.update(ps => ps.filter(p => p.id !== id));
+    this.wordStudyPanels.update(ps => ps.filter(p => p.id !== id));
     if (this.activePanelId() === id) {
-      const remaining = this.openPanels();
+      const remaining = this.allOpenPanels();
       this.activePanelId.set(remaining.at(-1)?.id ?? null);
     }
   }
@@ -255,6 +288,37 @@ export class AppState {
     // Sync statusRef to the surviving active panel, or null when no panels remain
     const newActive = this.openPanels().find(p => p.id === (this.activePanelId() ?? ''));
     this.statusRef.set(newActive?.ref ?? null);
+  }
+
+  // ── Word Study panels ─────────────────────────────────────────────────────
+
+  openWordStudy(selection: WordSelection, sourceModuleId: string, sourceModuleName: string): void {
+    const id = `word-study-${Date.now()}`;
+    const panel: WordStudyPanel = {
+      id,
+      sourceModuleId,
+      sourceModuleName,
+      selection,
+      lemmas: [],
+      loading: false,
+      error: null,
+    };
+    this.wordStudyPanels.update(ps => [...ps, panel]);
+    this.activePanelId.set(id);
+  }
+
+  closeWordStudyPanel(id: string): void {
+    this.wordStudyPanels.update(ps => ps.filter(p => p.id !== id));
+    if (this.activePanelId() === id) {
+      const remaining = [...this.openPanels(), ...this.wordStudyPanels()];
+      this.activePanelId.set(remaining.at(-1)?.id ?? null);
+    }
+  }
+
+  updateWordStudyPanel(id: string, partial: Partial<WordStudyPanel>): void {
+    this.wordStudyPanels.update(ps =>
+      ps.map(p => p.id === id ? { ...p, ...partial } : p)
+    );
   }
 
   // ── Navigation ────────────────────────────────────────────────────────────

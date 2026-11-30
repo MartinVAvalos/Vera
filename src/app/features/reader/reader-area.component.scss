@@ -49,6 +49,11 @@
   border-bottom: 2px solid var(--tab-indicator-active);
 }
 
+.tab.word-study {
+  font-style: italic;
+  color: var(--link-color);
+}
+
 .tab-close {
   opacity: 0.5;
   font-size: 14px;

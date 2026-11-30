@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { invoke } from '@tauri-apps/api/core';
-import { BibleBook, Chapter, SearchResult, Verse } from '../models';
+import { BibleBook, Chapter, SearchResult, Verse, LemmaData } from '../models';
 
 @Injectable({ providedIn: 'root' })
 export class BibleService {
@@ -18,5 +18,33 @@ export class BibleService {
 
   searchText(query: string, limit = 50): Promise<SearchResult[]> {
     return invoke<SearchResult[]>('search_text', { query, limit });
+  }
+
+  /**
+   * Retrieve lemma annotations for a word at a specific location.
+   * Returns Strong's identifiers and original-language data.
+   */
+  getWordLemmas(
+    moduleId: string,
+    book: string,
+    chapter: number,
+    verse: number,
+    wordText: string
+  ): Promise<LemmaData[]> {
+    return invoke<LemmaData[]>('get_word_lemmas', {
+      moduleId,
+      book,
+      chapter,
+      verse,
+      wordText,
+    }).catch(() => []);
+  }
+
+  /**
+   * Retrieve lexical definition from installed dictionaries.
+   * Supports Strong's Greek and Hebrew identifiers.
+   */
+  getLexicalDefinition(strongsId: string): Promise<string | null> {
+    return invoke<string | null>('get_lexical_definition', { strongsId }).catch(() => null);
   }
 }

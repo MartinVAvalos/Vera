@@ -1,4 +1,4 @@
-<div #scrollContainer class="reader-panel" (scroll)="onScroll()">
+<div #scrollContainer class="reader-panel" (scroll)="onScroll()" (contextmenu)="onContextMenu($event)">
   <div #topSentinel class="scroll-sentinel" aria-hidden="true"></div>
   @if (topError(); as failed) {
     <div class="adjacent-error adjacent-error-top" role="alert" aria-live="polite">
@@ -8,7 +8,7 @@
   }
 
   @if (loadedChapters().length) {
-    <div class="scripture" [style.font-size.px]="baseFontSize()">
+    <div class="scripture" [style.font-size.px]="baseFontSize()" #scriptureEl>
       @for (chapter of loadedChapters(); track chapterId(chapter)) {
         <section
           class="chapter"
@@ -44,6 +44,28 @@
         </section>
       }
     </div>
+
+    @if (contextMenu(); as menu) {
+      <div
+        class="context-menu"
+        [style.top.px]="menu.y"
+        [style.left.px]="menu.x"
+        (click)="closeContextMenu()"
+      >
+        <button (click)="onContextMenuAction('highlight')" class="context-menu-item">
+          <span class="icon">🔆</span> Highlight
+        </button>
+        <button (click)="onContextMenuAction('notes')" class="context-menu-item">
+          <span class="icon">📝</span> Notes
+        </button>
+        <button (click)="onContextMenuAction('word-analysis')" class="context-menu-item">
+          <span class="icon">📖</span> Word Analysis
+        </button>
+        <button (click)="onContextMenuAction('lexicon')" class="context-menu-item">
+          <span class="icon">📚</span> Lexicon
+        </button>
+      </div>
+    }
   } @else if (loading()) {
     <div class="loading" role="status">Loading chapter…</div>
   } @else if (error()) {

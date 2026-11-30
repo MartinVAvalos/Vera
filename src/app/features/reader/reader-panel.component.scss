@@ -104,3 +104,39 @@
     cursor: pointer;
   }
 }
+
+.context-menu {
+  position: fixed;
+  background: var(--panel-bg-color);
+  border: 1px solid var(--tab-border-color);
+  border-radius: 4px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  z-index: 1000;
+  min-width: 150px;
+  overflow: hidden;
+}
+
+.context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  background: none;
+  border: none;
+  color: var(--reader-text-color);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.1s;
+
+  &:hover {
+    background: var(--panel-hover-bg);
+  }
+
+  .icon {
+    display: inline-block;
+    width: 16px;
+    text-align: center;
+  }
+}

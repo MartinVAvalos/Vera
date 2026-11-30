@@ -4,7 +4,17 @@ import {
 } from '@angular/core';
 import { OpenPanel, AppState, ExplicitNavigationEvent } from '../../core/state/app.state';
 import { BibleService } from '../../core/services';
-import { BibleRef, Chapter } from '../../core/models';
+import { BibleRef, Chapter, WordSelection } from '../../core/models';
+
+interface ContextMenuState {
+  x: number;
+  y: number;
+  selection: string;
+  verseId: string;
+  book: string;
+  chapter: number;
+  verse: number;
+}
 
 interface ReaderSession {
   panelId: string;
@@ -64,6 +74,7 @@ export class ReaderPanelComponent {
   @ViewChild('scrollContainer') scrollContainer?: ElementRef<HTMLDivElement>;
   @ViewChild('topSentinel') topSentinel?: ElementRef<HTMLDivElement>;
   @ViewChild('bottomSentinel') bottomSentinel?: ElementRef<HTMLDivElement>;
+  @ViewChild('scriptureEl') scriptureEl?: ElementRef<HTMLDivElement>;
 
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -72,6 +83,7 @@ export class ReaderPanelComponent {
   protected readonly loadedChapters = signal<Chapter[]>([]);
   protected readonly selectedChapter = signal<number | null>(null);
   protected readonly selectedVerse = signal<number | null>(null);
+  protected readonly contextMenu = signal<ContextMenuState | null>(null);
   protected readonly baseFontSize = computed(() =>
     12 + (this.state.displayOptions().font_size - 1) * 2
   );
@@ -148,6 +160,97 @@ export class ReaderPanelComponent {
     const ref: BibleRef = { ...panel.ref, chapter, verse };
     this.state.updatePanel(panel.id, { ref, chapter: activeChapter ?? panel.chapter });
     this.state.statusRef.set(ref);
+  }
+
+  protected onContextMenu(event: MouseEvent): void {
+    event.preventDefault();
+    const selection = window.getSelection();
+    if (!selection || selection.toString().trim().length === 0) {
+      this.contextMenu.set(null);
+      return;
+    }
+
+    const selectedText = selection.toString();
+    const range = selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
+    if (!range) {
+      this.contextMenu.set(null);
+      return;
+    }
+
+    const container = range.commonAncestorContainer;
+    let verseSpan: HTMLElement | null = null;
+
+    if (container instanceof Text && container.parentElement) {
+      verseSpan = container.parentElement.closest('.verse, .chapter-opening');
+    } else if (container instanceof Element) {
+      verseSpan = container.closest('.verse, .chapter-opening');
+    }
+
+    if (!verseSpan || !verseSpan.dataset['verseId']) {
+      this.contextMenu.set(null);
+      return;
+    }
+
+    const verseId = verseSpan.dataset['verseId']!;
+    const verse = parseInt(verseSpan.dataset['verse'] || '0', 10);
+    const chapter = this.selectedChapter() || this.panel().ref.chapter;
+    const book = this.panel().ref.book;
+
+    const startOffset = this.getTextOffset(range.startContainer, range.startOffset, verseSpan);
+    const endOffset = this.getTextOffset(range.endContainer, range.endOffset, verseSpan);
+
+    this.contextMenu.set({
+      x: event.clientX,
+      y: event.clientY,
+      selection: selectedText,
+      verseId,
+      book,
+      chapter,
+      verse,
+    });
+  }
+
+  protected closeContextMenu(): void {
+    this.contextMenu.set(null);
+  }
+
+  protected onContextMenuAction(action: string): void {
+    const menu = this.contextMenu();
+    if (!menu) return;
+
+    this.closeContextMenu();
+
+    if (action === 'word-analysis') {
+      const selection: WordSelection = {
+        text: menu.selection,
+        startOffset: 0,
+        endOffset: menu.selection.length,
+        verseId: menu.verseId,
+        book: menu.book,
+        chapter: menu.chapter,
+        verse: menu.verse,
+      };
+      const panel = this.panel();
+      this.state.openWordStudy(selection, panel.moduleId, panel.moduleName);
+    }
+  }
+
+  private getTextOffset(node: Node, offset: number, container: HTMLElement): number {
+    let textOffset = 0;
+    let currentNode: Node | null = container.firstChild;
+
+    while (currentNode && currentNode !== node) {
+      if (currentNode.nodeType === Node.TEXT_NODE) {
+        textOffset += (currentNode as Text).length;
+      } else if (currentNode.nodeType === Node.ELEMENT_NODE) {
+        const innerOffset = this.getTextOffset(node, offset, currentNode as HTMLElement);
+        if (innerOffset >= 0) return textOffset + innerOffset;
+        textOffset += (currentNode.textContent || '').length;
+      }
+      currentNode = currentNode.nextSibling;
+    }
+
+    return textOffset + offset;
   }
 
   protected retryTop(): void {

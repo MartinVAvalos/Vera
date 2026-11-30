@@ -1,6 +1,110 @@
-
-    <div class="word-study">
-      <h2 class="panel-title">WORD STUDY</h2>
-      <p class="muted-text">Select a word in the reader to study its original language meaning.</p>
+<div class="word-study-panel">
+  <div class="word-study-toolbar">
+    <div class="selection-display">
+      <span class="source-module">{{ panel().sourceModuleName }}</span>
+      <span class="selection-text">{{ panel().selection.text }}</span>
+      <span class="verse-ref">{{ panel().selection.book }} {{ panel().selection.chapter }}:{{ panel().selection.verse }}</span>
     </div>
-  
+  </div>
+
+  <div class="sections-container">
+    <!-- Lemma Section -->
+    <div class="collapsible-section">
+      <button
+        class="section-header"
+        (click)="toggleSection('lemma')"
+        [attr.aria-expanded]="lemmaExpanded()"
+      >
+        <span class="toggle-icon">{{ lemmaExpanded() ? '▼' : '▶' }}</span>
+        <span class="section-title">Lemma</span>
+      </button>
+
+      @if (lemmaExpanded()) {
+        <div class="section-content">
+          @if (panel().loading) {
+            <div class="loading">Loading lemma data…</div>
+          } @else if (panel().error) {
+            <div class="error" role="alert">{{ panel().error }}</div>
+          } @else if (panel().lemmas.length) {
+            <div class="lemmas-list">
+              @for (lemma of panel().lemmas; track lemma.strongsId) {
+                <div class="lemma-item">
+                  <div class="lemma-header">
+                    <span class="strongs-id">{{ lemma.strongsId }}</span>
+                    <span class="language" [class]="lemma.language">{{ lemma.language === 'greek' ? 'Greek' : 'Hebrew' }}</span>
+                  </div>
+                  <div class="lemma-text">
+                    <span class="lemma-word">{{ lemma.lemma }}</span>
+                    @if (lemma.transliteration) {
+                      <span class="transliteration">{{ lemma.transliteration }}</span>
+                    }
+                  </div>
+                  @if (lemma.definition) {
+                    <div class="definition">{{ lemma.definition }}</div>
+                  }
+                </div>
+              }
+            </div>
+          } @else {
+            <div class="no-data">No lemma data available</div>
+          }
+        </div>
+      }
+    </div>
+
+    <!-- Translation Section -->
+    <div class="collapsible-section">
+      <button
+        class="section-header"
+        (click)="toggleSection('translation')"
+        [attr.aria-expanded]="translationExpanded()"
+      >
+        <span class="toggle-icon">{{ translationExpanded() ? '▼' : '▶' }}</span>
+        <span class="section-title">Translation</span>
+        <span class="source">from {{ panel().sourceModuleName }}</span>
+      </button>
+
+      @if (translationExpanded()) {
+        <div class="section-content">
+          <div class="placeholder">Translation distribution chart coming soon</div>
+        </div>
+      }
+    </div>
+
+    <!-- Root Section (Placeholder) -->
+    <div class="collapsible-section">
+      <button
+        class="section-header"
+        (click)="toggleSection('root')"
+        [attr.aria-expanded]="rootExpanded()"
+      >
+        <span class="toggle-icon">{{ rootExpanded() ? '▼' : '▶' }}</span>
+        <span class="section-title">Root</span>
+      </button>
+
+      @if (rootExpanded()) {
+        <div class="section-content">
+          <div class="placeholder">Root analysis coming soon</div>
+        </div>
+      }
+    </div>
+
+    <!-- Senses Section (Placeholder) -->
+    <div class="collapsible-section">
+      <button
+        class="section-header"
+        (click)="toggleSection('senses')"
+        [attr.aria-expanded]="sensesExpanded()"
+      >
+        <span class="toggle-icon">{{ sensesExpanded() ? '▼' : '▶' }}</span>
+        <span class="section-title">Senses</span>
+      </button>
+
+      @if (sensesExpanded()) {
+        <div class="section-content">
+          <div class="placeholder">Sense definitions coming soon</div>
+        </div>
+      }
+    </div>
+  </div>
+</div>

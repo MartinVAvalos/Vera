@@ -530,3 +530,196 @@ Desktop/Tauri acceptance is BLOCKED; this environment did not execute physical G
 ### Remaining limitations
 - Cross-versification mapping is still out of scope; exact book/chapter/verse presence is required in destination translation.
 - Translation-aware history restoration is still out of scope.
+
+## 2026-11-30 - Bible Word Study Foundation (Objective 3A: Phase 1 - UI and Workspace Integration)
+
+### Implementation summary: Objective 3A Phase 1
+
+#### 1. Enhanced Data Models
+- Added `WordSelection` interface: captures text, offsets, verse ID, and location context
+- Added `LemmaData` interface: represents Strong's identifiers, language, lemma, transliteration, definition
+- Added `WordStudyPanel` interface: independent workspace panel with selection, lemmas, loading state, errors
+
+#### 2. AppState Extensions for Multi-Panel Workspace
+- Added `wordStudyPanels` signal for independent Word Study workspace tabs
+- Added `activeWordStudyPanel` computed to access the currently active word study panel
+- Added `allOpenPanels` computed combining both reader and word study panels
+- Added `isPanelReader()` and `isPanelWordStudy()` type guards for union types
+- Implemented `openWordStudy()` to create new word study panels with selection context
+- Implemented `closeWordStudyPanel()` to close individual panels
+- Implemented `updateWordStudyPanel()` to manage lemma data loading and error states
+- Modified `closePanel()` to handle both reader and word study panels consistently
+- Updated navigation to preserve independent panel identities
+
+#### 3. Reader Panel Context Menu (Right-Click)
+- Added `onContextMenu()` handler with text selection detection
+- Implemented verse ID extraction from DOM
+- Text offset calculation for multi-word selections
+- Context menu displays with options:
+  - 🔆 Highlight (placeholder)
+  - 📝 Notes (placeholder)
+  - 📖 Word Analysis (functional - opens Word Study panel)
+  - 📚 Lexicon (placeholder)
+- Menu closes on action or external click
+- Styled context menu with proper positioning and hover effects
+
+#### 4. Word Study Panel UI
+- Toolbar displays:
+  - Source module name (uppercase, muted)
+  - Selected word text (prominent heading)
+  - Verse reference (book chapter:verse)
+- Collapsible sections (initially collapsed except Lemma):
+  - **Lemma**: Shows Strong's identifiers, language (Greek/Hebrew), transliteration, definition
+  - **Translation**: Placeholder for future translation distribution chart
+  - **Root**: Placeholder for future root analysis
+  - **Senses**: Placeholder for future sense definitions
+- Loading and error states with appropriate messaging
+- Responsive layout with scrollable content
+
+#### 5. Workspace Tab Management
+- Updated ReaderAreaComponent to display both reader and word study tabs
+- Tab bar shows:
+  - Module names for reader panels
+  - "📖 Word Study: [word]" for study panels (italicized, link-colored)
+- Both panel types support independent activation and closure
+- Tab indicator and hover effects apply to both types
+
+#### 6. Backend Service Layer
+- Extended `BibleService` with:
+  - `getWordLemmas()`: retrieves lemma annotations (Phase 1: returns empty array)
+  - `getLexicalDefinition()`: retrieves definitions from dictionaries (Phase 1: returns null)
+- Added graceful error handling with fallbacks to empty results
+
+#### 7. Backend Tauri Commands
+- Added `get_word_lemmas` command (Phase 1 placeholder, returns empty)
+- Added `get_lexical_definition` command (Phase 1 placeholder, returns None)
+- Registered both commands in Tauri invoke handler
+- Comments document Phase 2 implementation requirements:
+  - SWORD annotation extraction
+  - Strong's identifier parsing
+  - Dictionary lookup and definition retrieval
+
+#### 8. Word Study Component Implementation
+- Accepts `WordStudyPanel` input
+- Auto-loads lemma data via `effect()` on panel initialization
+- Lazy-loads using `BibleService.getWordLemmas()`
+- Manages loading, error, and display states
+- Collapsible section toggle handlers
+- Proper cleanup with `DestroyRef.onDestroy()`
+
+#### 9. Regression Test Suite
+- 6 new test cases added to `app.state.spec.ts`:
+  - Opens word study panel with selection
+  - Multiple independent panels
+  - Close word study panel
+  - Update word study panel
+  - Preserves both reader and word study in `allOpenPanels`
+  - Closes mixed panel types consistently
+- All 249 tests pass (6 new + 243 existing)
+
+#### 10. Styling
+- Context menu: fixed positioning, smooth hover, proper z-index
+- Word Study panel: flex layout, scrollable sections
+- Collapsible headers: interactive toggle, language badges (Greek/Hebrew colors)
+- Lemma items: grouped display with definit styling
+- Consistent with theme variables: reader-bg-color, panel-bg-color, hover effects, link colors
+
+### Existing Functionality Preserved
+✓ Continuous bidirectional scripture scrolling
+✓ Inline chapter typography and formatting
+✓ In-place Bible translation switching
+✓ Exact verse preservation and navigation
+✓ Independent reading positions per panel
+✓ Module installation and removal
+✓ Search functionality
+✓ Light and dark themes
+✓ Tab-based workspace navigation
+✓ History management (back/forward buttons)
+
+### Validation Results
+
+**TypeScript/Angular Build:**
+```
+✔ Building...
+Application bundle generation complete. [2.265 seconds]
+Initial chunk files: main-NFIXZJVF.js (504.58 kB), styles-MG5OTDLJ.css (31.06 kB)
+Total: 535.65 kB (warning: exceeds 500 kB budget by 35.65 kB)
+Result: SUCCESS
+```
+
+**Angular Unit Tests:**
+```
+Test Files: 12 passed (12)
+Tests: 249 passed (249) [+6 new word study tests]
+Duration: 2.09s
+Result: PASS ✓
+```
+
+**Cargo Tests:**
+```
+Total test suites: 11
+Total tests: 92 passed, 4 ignored (need VERA_SWORD_* flags)
+Result: PASS ✓
+```
+
+### Remaining Limitations (Phase 1 by Design)
+
+1. **Lemma Data**: Currently returns empty. Phase 2 will implement:
+   - SWORD module annotation extraction
+   - Strong's identifier parsing from markup
+   - Multi-word selection support
+
+2. **Dictionary Lookup**: Currently returns null. Phase 2 will implement:
+   - Query installed lexicon modules
+   - Support for StrongsGreekDictionary, StrongsHebrewDictionary
+   - Definition retrieval from SWORD dictionaries
+
+3. **Translation Distribution Chart**: Not implemented (Phase 2 feature)
+4. **Root Analysis**: Not implemented (Phase 2 feature)
+5. **Sense Definitions**: Not implemented (Phase 2 feature)
+6. **Pronunciation Playback**: Not implemented (future feature)
+
+### Files Modified
+
+**Frontend (Angular/TypeScript):**
+- `/src/app/core/models/bible.models.ts` - Added word study types
+- `/src/app/core/state/app.state.ts` - Extended state for word study panels
+- `/src/app/core/services/bible.service.ts` - Added lemma/lexicon methods
+- `/src/app/features/reader/reader-panel.component.ts` - Context menu handling
+- `/src/app/features/reader/reader-panel.component.html` - Context menu UI + reference ViewChild
+- `/src/app/features/reader/reader-panel.component.scss` - Context menu styles
+- `/src/app/features/reader/reader-area.component.ts` - Import WordStudyComponent
+- `/src/app/features/reader/reader-area.component.html` - Tab bar for both panel types
+- `/src/app/features/reader/reader-area.component.scss` - Word study tab styling
+- `/src/app/features/word-study/word-study.component.ts` - Full implementation
+- `/src/app/features/word-study/word-study.component.html` - Panel template
+- `/src/app/features/word-study/word-study.component.scss` - Panel styles
+- `/src/app/core/state/app.state.spec.ts` - 6 new regression tests
+
+**Backend (Rust/Tauri):**
+- `/src-tauri/src/commands/bible.rs` - Added get_word_lemmas, get_lexical_definition (Phase 1 placeholders)
+- `/src-tauri/src/lib.rs` - Registered new commands in invoke handler
+
+### Desktop Acceptance
+
+**Manual verification sequence (not performed in CI environment):**
+1. Launch `make dev`
+2. Open a Bible module (e.g., KJV, John)
+3. Select a word in the scripture and right-click
+4. Confirm context menu appears with 4 options
+5. Click "Word Analysis"
+6. Confirm new "📖 Word Study: [word]" tab opens
+7. Confirm toolbar shows module name and verse reference
+8. Confirm Lemma section is initially collapsed
+9. Confirm Translation section is a placeholder
+10. Confirm tab switching works (reader ↔ word study)
+11. Confirm closing word study tab returns to reader panel
+12. Confirm original reader panel state (position, translation) is preserved
+
+### Phase 2 Blockers
+
+None identified. Phase 2 (Objective 3B) can proceed with:
+- SWORD annotation extraction from installed Bible modules
+- Strong's dictionary lookup implementation
+- Multi-word selection refinement
+- Backend service completion

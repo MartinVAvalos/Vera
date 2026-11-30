@@ -352,3 +352,168 @@ describe('AppState history', () => {
     expect(state.switchError()).toContain('different module');
   });
 });
+
+describe('AppState Word Study panels', () => {
+  let state: AppState;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: BibleService, useValue: {} }],
+    });
+    state = TestBed.inject(AppState);
+  });
+
+  it('opens a word study panel with selection', () => {
+    const selection = {
+      text: 'logos',
+      startOffset: 0,
+      endOffset: 5,
+      verseId: 'John-1-1',
+      book: 'John',
+      chapter: 1,
+      verse: 1,
+    };
+    state.openWordStudy(selection, 'KJV', 'King James Version');
+    
+    expect(state.wordStudyPanels().length).toBe(1);
+    expect(state.activeWordStudyPanel()!.selection.text).toBe('logos');
+    expect(state.activeWordStudyPanel()!.sourceModuleId).toBe('KJV');
+  });
+
+  it('allows multiple word study panels independently', () => {
+    const sel1 = {
+      text: 'logos',
+      startOffset: 0,
+      endOffset: 5,
+      verseId: 'John-1-1',
+      book: 'John',
+      chapter: 1,
+      verse: 1,
+    };
+    const sel2 = {
+      text: 'theos',
+      startOffset: 10,
+      endOffset: 15,
+      verseId: 'John-1-1',
+      book: 'John',
+      chapter: 1,
+      verse: 1,
+    };
+    
+    state.openWordStudy(sel1, 'KJV', 'King James Version');
+    const id1 = state.activeWordStudyPanel()!.id;
+    
+    // Add minimal delay to ensure different timestamp
+    return new Promise(resolve => {
+      setTimeout(() => {
+        state.openWordStudy(sel2, 'KJV', 'King James Version');
+        const id2 = state.activeWordStudyPanel()!.id;
+        
+        expect(id1).not.toBe(id2);
+        expect(state.wordStudyPanels().length).toBe(2);
+        resolve(null);
+      }, 1);
+    });
+  });
+
+  it('closes word study panel correctly', () => {
+    state.openWordStudy(
+      {
+        text: 'test',
+        startOffset: 0,
+        endOffset: 4,
+        verseId: 'Gen-1-1',
+        book: 'Gen',
+        chapter: 1,
+        verse: 1,
+      },
+      'KJV',
+      'KJV'
+    );
+    const panelId = state.activeWordStudyPanel()!.id;
+    
+    state.closeWordStudyPanel(panelId);
+    expect(state.wordStudyPanels().length).toBe(0);
+    expect(state.activePanelId()).toBeNull();
+  });
+
+  it('updates word study panel correctly', () => {
+    state.openWordStudy(
+      {
+        text: 'test',
+        startOffset: 0,
+        endOffset: 4,
+        verseId: 'Gen-1-1',
+        book: 'Gen',
+        chapter: 1,
+        verse: 1,
+      },
+      'KJV',
+      'KJV'
+    );
+    const panelId = state.activeWordStudyPanel()!.id;
+    
+    state.updateWordStudyPanel(panelId, {
+      loading: true,
+      lemmas: [
+        {
+          strongsId: 'G3056',
+          language: 'greek',
+          lemma: 'λόγος',
+          transliteration: 'logos',
+          definition: 'word, speech',
+        },
+      ],
+    });
+    
+    expect(state.activeWordStudyPanel()!.loading).toBe(true);
+    expect(state.activeWordStudyPanel()!.lemmas.length).toBe(1);
+    expect(state.activeWordStudyPanel()!.lemmas[0].strongsId).toBe('G3056');
+  });
+
+  it('preserves reader panels and word study panels together in allOpenPanels', () => {
+    state.openModule(mod('KJV'), { book: 'John', chapter: 1, verse: 1 });
+    state.openWordStudy(
+      {
+        text: 'test',
+        startOffset: 0,
+        endOffset: 4,
+        verseId: 'John-1-1',
+        book: 'John',
+        chapter: 1,
+        verse: 1,
+      },
+      'KJV',
+      'KJV'
+    );
+
+    expect(state.allOpenPanels().length).toBe(2);
+    expect(state.openPanels().length).toBe(1);
+    expect(state.wordStudyPanels().length).toBe(1);
+  });
+
+  it('closes all panels when closePanel is called on any panel type', () => {
+    state.openModule(mod('KJV'), { book: 'John', chapter: 1, verse: 1 });
+    const readerId = state.activePanel()!.id;
+
+    state.openWordStudy(
+      {
+        text: 'test',
+        startOffset: 0,
+        endOffset: 4,
+        verseId: 'John-1-1',
+        book: 'John',
+        chapter: 1,
+        verse: 1,
+      },
+      'KJV',
+      'KJV'
+    );
+    const studyId = state.activeWordStudyPanel()!.id;
+
+    state.closePanel(readerId);
+    expect(state.openPanels().length).toBe(0);
+    expect(state.wordStudyPanels().length).toBe(1);
+    expect(state.activePanelId()).toBe(studyId);
+  });
+});

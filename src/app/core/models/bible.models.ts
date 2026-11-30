@@ -71,3 +71,30 @@ export function parseRef(raw: string): BibleRef | null {
   if (!match) return null;
   return { book: match[1], chapter: Number(match[2]), verse: Number(match[3]) };
 }
+
+// ── Word Study Models ─────────────────────────────────────────────────────────
+
+export interface WordSelection {
+  text: string;
+  startOffset: number;
+  endOffset: number;
+  verseId: string;
+  book: string;
+  chapter: number;
+  verse: number;
+}
+
+export interface LemmaData {
+  strongsId: string;
+  language: 'greek' | 'hebrew';
+  lemma: string;
+  transliteration: string;
+  definition: string;
+}
+
+export interface WordStudyData {
+  selection: WordSelection;
+  lemmas: LemmaData[];
+  sourceModuleId: string;
+  sourceModuleName: string;
+}

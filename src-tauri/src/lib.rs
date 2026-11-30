@@ -28,6 +28,8 @@ pub fn run() {
             commands::bible::get_verse,
             commands::bible::get_chapter,
             commands::bible::list_books,
+            commands::bible::get_word_lemmas,
+            commands::bible::get_lexical_definition,
             // Search
             commands::search::search_text,
             // Notes

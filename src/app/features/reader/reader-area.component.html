@@ -1,14 +1,19 @@
 
     <div class="reader-area">
-      @if (state.openPanels().length) {
+      @if (state.allOpenPanels().length) {
         <div class="tab-bar">
-          @for (panel of state.openPanels(); track panel.id) {
+          @for (panel of state.allOpenPanels(); track panel.id) {
             <button
               class="tab"
               [class.active]="state.activePanelId() === panel.id"
+              [class.word-study]="'sourceModuleId' in panel"
               (click)="state.activePanelId.set(panel.id)"
             >
-              {{ panel.moduleName }}
+              @if ('sourceModuleId' in panel) {
+                📖 Word Study: {{ panel.selection.text }}
+              } @else {
+                {{ panel.moduleName }}
+              }
               <span class="tab-close"
                 (click)="$event.stopPropagation(); state.closePanel(panel.id)">×</span>
             </button>
@@ -23,6 +28,8 @@
           <as-split-area [size]="100">
             @if (state.activePanel(); as panel) {
               <app-reader-panel [panel]="panel" />
+            } @else if (state.activeWordStudyPanel(); as panel) {
+              <app-word-study [panel]="panel" />
             }
           </as-split-area>
         </as-split>
