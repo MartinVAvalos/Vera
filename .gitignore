@@ -54,3 +54,17 @@ __screenshots__/
 # System files
 .DS_Store
 Thumbs.db
+
+# AI coding agent session data
+/.copilot/
+
+# Private resource management toolkit
+/tools/verafy/
+
+# Private engineering reports and temporary source files
+/INTEGRITY_*.md
+/VERAFY_*.md
+/PHASE_1_*.md
+/PHASE_1_*.txt
+/QUICK_REFERENCE.md
+/integrity_rs_corrected.rs
